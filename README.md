@@ -113,7 +113,7 @@ tests/                    # orchestrator + proxy tests (pytest)
 | Repo | What it holds |
 |---|---|
 | [home-mcp](https://github.com/mahdsip/home-mcp) | The home MCP server on the MCP Pi (`familia-mcp`): Prometheus, Home Assistant, Plex, PhotoPrism and Nextcloud tools, installer and allowlist template. |
-| [monitoring](https://github.com/mahdsip/monitoring) | The home monitoring stack the assistant reads from: Prometheus, Grafana network map, temperature alerts and automated OS / Docker updates. |
+| monitoring *(private repository)* | The home monitoring stack the assistant reads from: Prometheus, Grafana network map, temperature alerts and automated OS / Docker updates. |
 
 ---
 
