@@ -35,6 +35,9 @@ terraform.rc
 !.env.example
 *.pem
 *.key
+key.txt
+*.crypt1[0-9]
+msgstore*.db
 *.p12
 *.pfx
 credentials

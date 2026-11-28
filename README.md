@@ -105,7 +105,9 @@ scripts/
   familia_mcp_bridge.py   # proxy-side MCP client (live home tools over SSH)
   requirements-proxy.*    # pinned, hashed deps for the proxy venv (.in -> .txt)
   familia-ovos-proxy.service.example # systemd unit for the proxy on the Pi
-tests/                    # orchestrator + proxy tests (pytest)
+  whatsapp_decrypt.sh     # decrypt WhatsApp .crypt15 backups locally (64-digit key)
+  whatsapp_export_md.py   # decrypted WhatsApp database -> one Markdown file per chat
+tests/                    # orchestrator + proxy tests, WhatsApp exporter test (pytest)
 ```
 
 **Related repositories**
@@ -638,6 +640,78 @@ uv run --project ../home-mcp --group dev \
 
 ---
 
+## WhatsApp chat backups (local, optional)
+
+Turns WhatsApp's own encrypted backups into readable Markdown, **entirely on
+your machine**: nothing goes to AWS and the key never leaves your disk. The
+phone uploads the backup files to your own server (for example Nextcloud
+auto-upload of `Android/media/com.whatsapp/WhatsApp/Databases`) and your
+computer decrypts them.
+
+**1. Get a key you can use.** In WhatsApp: Settings → Chats → Chat backup →
+*End-to-end encrypted backup* → choose **"Use 64-digit encryption key"** (not
+a password) and copy the key *before* continuing; WhatsApp shows it only
+once. A password only works inside WhatsApp. Then run *Back up*, so the new
+`msgstore.db.crypt15` uses that key. Older `.crypt14` backups cannot be
+decrypted without root.
+
+**2. One-time setup.** `wa-crypt-tools` 0.1.0 on PyPI cannot read current
+crypt15 headers, so install a pinned commit of its `main` (0.2.0):
+
+```bash
+python3 -m venv ~/.local/share/familia/wa-venv
+~/.local/share/familia/wa-venv/bin/pip install \
+  "git+https://github.com/ElDavoo/wa-crypt-tools@b6f67453d19e443f53f57da0361f3ef5e8b6821d"
+```
+
+**3. Decrypt and export.**
+
+```bash
+# key typed with hidden input:
+scripts/whatsapp_decrypt.sh [BACKUPS_DIR] [DB_DIR] [CHATS_DIR]
+# or from a file (keep it outside the repo, chmod 600):
+WA_KEY_FILE=~/.config/familia/whatsapp.key scripts/whatsapp_decrypt.sh BACKUPS_DIR "" CHATS_DIR
+```
+
+| Argument | Default |
+|---|---|
+| `BACKUPS_DIR` | `~/Documents/backup/whatsapp` |
+| `DB_DIR` | `~/.local/share/familia/whatsapp-decrypted` (mode 700, local only) |
+| `CHATS_DIR` | `BACKUPS_DIR/chats` |
+
+- The key is passed to the decryptor through an environment variable, never a
+  command line, and the script prints only integrity results and counts, never
+  message content.
+- Each new `.crypt15` becomes a SQLite database in `DB_DIR`. The newest one is
+  exported to `CHATS_DIR/<chat>_<jid>.md`: full history per chat, grouped by
+  day. A file is rewritten only when its content changed, so a sync client does
+  not re-upload unchanged chats.
+- `CHATS_DIR` holds **clear text**. Keep it on storage you control.
+- Contact names are not in `msgstore.db`, so 1:1 chats are named by phone
+  number; groups use their subject. Media becomes a placeholder such as
+  `[imagen]`; system notices are skipped.
+- Tests (synthetic data): `python -m pytest tests/test_whatsapp_export.py`.
+
+The Markdown files are plain documents, so they *can* be indexed like any
+other root with `sync_docs.sh`. That is a separate decision: they contain
+private conversations, including other people's messages.
+
+To index them, sync **only the `chats/` folder** (never `BACKUPS_DIR`: its
+`key.txt` has an allowed extension and would be uploaded). The chats come from
+one phone, so force their owner with `options.root_overrides` in
+`familia.config.json`, keyed by the root's folder name:
+
+```jsonc
+"options": { "root_overrides": { "chats": { "owner": "<your-alias>", "topic": "conversaciones", "subpath": "whatsapp" } } }
+```
+
+```bash
+AWS_PROFILE=<profile> ./scripts/sync_docs.sh "<docs-bucket-name>" documents \
+  "$HOME/Documents/backup/whatsapp/chats=whatsapp"
+```
+
+---
+
 ## Cost notes
 
 Dominant cost is **one-time ingestion** (advanced parsing + embeddings), which
@@ -656,7 +730,7 @@ This repo is safe to publish publicly:
 - **No PII in code or prompts.** The generation prompt is generic; all family
   facts live only in your S3 documents and the derived vectors.
 - **No secrets committed.** `.gitignore` blocks `*.tfstate`, `*.tfvars`,
-  `.env`, keys, and document file types. Only `*.tfvars.example` is tracked.
+  `.env`, keys (including a WhatsApp `key.txt`), and document file types. Only `*.tfvars.example` is tracked.
 - **The Pi's secret key is never in Terraform state** — Terraform creates only
   the IAM user; the access key is generated out-of-band by a script and stored
   locally.

@@ -234,6 +234,11 @@ DEFAULT_OPTIONS = {
     "providers": {
         "documents": "personal_backup",
     },
+    # Force owner (and optionally topic) for every file under a root, keyed by
+    # the root's folder name (case/accent-insensitive). For roots whose files
+    # all belong to one person but have no owner folder in their path, e.g.
+    #   "root_overrides": {"chats": {"owner": "alice", "topic": "conversaciones", "subpath": "whatsapp"}}
+    "root_overrides": {},
 }
 
 # content_type value -> providers config key.
@@ -395,6 +400,15 @@ def build_payload(root: str, file_path: str, cfg: dict) -> dict:
     topic, owner_alias, subpath = classify(
         folders, cfg["owners"], cfg["options"], topic_hint=os.path.basename(root)
     )
+    override = {_norm(k): v for k, v in (cfg["options"].get("root_overrides") or {}).items()
+                }.get(_norm(os.path.basename(root)))
+    if override:
+        if override.get("owner"):
+            owner_alias = _norm(str(override["owner"]))
+        if override.get("topic"):
+            topic = _clean(str(override["topic"]))
+        if override.get("subpath"):
+            subpath = _clean(str(override["subpath"]))
     ext = os.path.splitext(file_name)[1].lstrip(".").lower() or "unknown"
 
     attrs = {
@@ -505,6 +519,15 @@ def process_root(root: str, cfg: dict, dry_run: bool, prune: bool,
                 os.makedirs(os.path.dirname(sidecar), exist_ok=True)
                 with open(sidecar, "w", encoding="utf-8") as fh:
                     fh.write(new_text)
+                if output_dir:
+                    # Date the staged sidecar like its document, so `aws s3 sync`
+                    # does not re-upload every sidecar on each run (and retrigger
+                    # reindexing) just because the staging file is brand new.
+                    try:
+                        st = os.stat(file_path)
+                        os.utime(sidecar, (st.st_atime, st.st_mtime))
+                    except OSError:
+                        pass
             written += 1
             if is_change:
                 changed += 1
