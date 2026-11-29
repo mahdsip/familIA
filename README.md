@@ -88,12 +88,14 @@ terraform/            # all infrastructure as code
   lambda_orchestrator.tf # orchestrator Lambda + role + /ask route (gated)
   api_gateway.tf      # HTTP API (IAM auth) + Raspberry Pi IAM user
   lambda_auto_sync.tf # reindex Lambda (S3 event + weekly schedule)
+  omi.tf              # Omi data source, its bucket and the converter Lambda
   outputs.tf
   terraform.tfvars.example
 lambda/
   query/handler.py         # retriever: Bedrock Retrieve, returns chunks only
   orchestrator/handler.py  # routing + language layer (intent, RAG-first, answer)
-  auto_sync/handler.py     # StartIngestionJob with overlap guard
+  auto_sync/handler.py     # StartIngestionJob per data source, with overlap guard
+  omi_convert/handler.py   # Omi webhook events -> Markdown + metadata (second data source)
 scripts/
   bootstrap_backend.sh    # one-time: create the state bucket
   create_pi_credentials.sh# create the Pi IAM access key (secret stays local)
@@ -709,6 +711,51 @@ one phone, so force their owner with `options.root_overrides` in
 AWS_PROFILE=<profile> ./scripts/sync_docs.sh "<docs-bucket-name>" documents \
   "$HOME/Documents/backup/whatsapp/chats=whatsapp"
 ```
+
+---
+
+## Omi wearable (second data source, optional)
+
+Indexes the conversations and daily summaries that an
+[omi-server](https://github.com/mahdsip/omi-server) receiver stores in its
+webhook bucket, and refreshes them automatically as new ones arrive.
+
+```mermaid
+flowchart LR
+  OB[(Omi bucket<br/>omi_source_region)] -->|events/memory/, events/day_summary/| CV[omi-convert Lambda]
+  CV -->|Markdown + .metadata.json| KB2[(familia-omi bucket)]
+  KB2 -->|ObjectCreated *.md| AS[Auto-sync Lambda]
+  AS -->|StartIngestionJob| DS2[Omi data source]
+```
+
+A Bedrock data source must be in the knowledge base's region, so the converter
+runs next to the Omi bucket and writes readable Markdown into a bucket in
+`aws_region`. Every document gets `topic = omi_topic` (default
+`conversaciones`), `subpath = omi` and `owner = omi_owner`. Discarded
+conversations are removed; audio and the account profile are never read.
+The Omi data source uses the default parser (no foundation-model parsing).
+
+Enable it in `terraform.tfvars`:
+
+```hcl
+omi_source_bucket = "<omi-webhook-bucket>"
+omi_source_region = "eu-west-1"
+omi_owner         = "<your-alias>"
+```
+
+After `terraform apply`, run the one-off backfill. It converts every existing
+event **and** the imported Omi account export (`export/memories`,
+`export/action_items`, `export/chat_messages`):
+
+```bash
+aws lambda invoke --region <omi_source_region> --function-name "$(terraform output -raw omi_convert_function)" \
+  --cli-binary-format raw-in-base64-out --payload '{"backfill": true}' --cli-read-timeout 960 /dev/stdout
+```
+
+From then on each new event is converted within seconds and triggers an
+ingestion of the Omi data source only. A weekly schedule (Sun 04:00
+Europe/Madrid) is the safety net. This stack owns the Omi bucket's S3 event
+notification: do not define another one in omi-server.
 
 ---
 

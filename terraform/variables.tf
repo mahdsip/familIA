@@ -313,3 +313,40 @@ variable "orchestrator_max_tool_rounds" {
     error_message = "orchestrator_max_tool_rounds must be between 1 and 6."
   }
 }
+
+# ----- Omi wearable (second data source, see omi.tf) -----------------------
+variable "omi_source_bucket" {
+  description = "Name of the Omi webhook bucket (omi-server repo). Empty = Omi data source disabled."
+  type        = string
+  default     = ""
+}
+
+variable "omi_source_region" {
+  description = "Region of the Omi webhook bucket. The converter Lambda runs there."
+  type        = string
+  default     = "eu-west-1"
+}
+
+variable "omi_owner" {
+  description = "Owner alias written to every Omi document's metadata (as in familia.config.json)."
+  type        = string
+  default     = "shared"
+}
+
+variable "omi_owner_name" {
+  description = "Optional display name for omi_owner (non-filterable metadata)."
+  type        = string
+  default     = ""
+}
+
+variable "omi_topic" {
+  description = "Topic written to every Omi document's metadata (subpath is always \"omi\")."
+  type        = string
+  default     = "conversaciones"
+}
+
+variable "omi_time_zone" {
+  description = "Time zone used for dates and file names of Omi documents."
+  type        = string
+  default     = "Europe/Madrid"
+}

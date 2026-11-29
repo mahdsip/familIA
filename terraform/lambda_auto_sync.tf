@@ -2,8 +2,9 @@
 # Auto-sync Lambda: (re)indexes the Knowledge Base on document changes
 #
 # Triggers:
-#   * S3 object created/removed in the docs bucket (near-real-time).
-#   * Weekly EventBridge schedule (safety-net full refresh).
+#   * S3 object created/removed in the docs bucket or the Omi KB bucket
+#     (near-real-time; only that bucket's data source is synced).
+#   * Weekly EventBridge schedules (safety-net full refresh, one per source).
 # Both are gated so overlapping ingestion jobs are skipped.
 # ---------------------------------------------------------------------------
 data "archive_file" "auto_sync" {
@@ -78,8 +79,11 @@ resource "aws_lambda_function" "auto_sync" {
   environment {
     variables = {
       KNOWLEDGE_BASE_ID = aws_bedrockagent_knowledge_base.main[0].id
-      DATA_SOURCE_ID    = aws_bedrockagent_data_source.docs[0].data_source_id
-      LOG_LEVEL         = "INFO"
+      DATA_SOURCES = jsonencode(merge(
+        { (aws_s3_bucket.docs.bucket) = aws_bedrockagent_data_source.docs[0].data_source_id },
+        local.omi_enabled ? { (aws_s3_bucket.omi[0].bucket) = aws_bedrockagent_data_source.omi[0].data_source_id } : {},
+      ))
+      LOG_LEVEL = "INFO"
     }
   }
 
@@ -124,6 +128,7 @@ resource "aws_scheduler_schedule" "weekly_sync" {
   target {
     arn      = aws_lambda_function.auto_sync[0].arn
     role_arn = aws_iam_role.scheduler[0].arn
+    input    = jsonencode({ data_source_ids = [aws_bedrockagent_data_source.docs[0].data_source_id] })
   }
 }
 

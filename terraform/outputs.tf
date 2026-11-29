@@ -47,3 +47,18 @@ output "aws_region" {
   description = "Region the stack is deployed in (needed for SigV4 signing)."
   value       = var.aws_region
 }
+
+output "omi_data_source_id" {
+  description = "Omi data source id (null unless omi_source_bucket is set)."
+  value       = local.omi_enabled ? aws_bedrockagent_data_source.omi[0].data_source_id : null
+}
+
+output "omi_kb_bucket" {
+  description = "Bucket holding the converted Omi Markdown documents."
+  value       = local.omi_enabled ? aws_s3_bucket.omi[0].bucket : null
+}
+
+output "omi_convert_function" {
+  description = "Converter Lambda (invoke once with {\"backfill\": true})."
+  value       = local.omi_enabled ? aws_lambda_function.omi_convert[0].function_name : null
+}
