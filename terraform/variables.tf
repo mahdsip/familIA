@@ -350,3 +350,9 @@ variable "omi_time_zone" {
   type        = string
   default     = "Europe/Madrid"
 }
+
+variable "whatsapp_sync_prefix" {
+  description = "Docs-bucket prefix the WhatsApp sync user may write (e.g. \"documents/whatsapp/\"). Empty = no user."
+  type        = string
+  default     = ""
+}

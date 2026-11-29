@@ -8,7 +8,10 @@
 #   WA_KEY_FILE=~/.config/familia/whatsapp.key   64-digit key file (chmod 600)
 #   FAMILIA_BUCKET=<docs-bucket-name>
 #   FAMILIA_PREFIX=documents                      (optional, default documents)
-#   AWS_PROFILE=<profile>  AWS_REGION=<region>
+#   AWS_REGION=<region>, plus credentials: for unattended runs use the
+#   least-privilege IAM user from terraform/iam_whatsapp_sync.tf
+#   (export AWS_ACCESS_KEY_ID=... / AWS_SECRET_ACCESS_KEY=...); an SSO
+#   AWS_PROFILE also works but its session expires.
 # Only the chats/ folder is synced, never the backups folder (it holds the key).
 set -euo pipefail
 ENV_FILE="${FAMILIA_WA_ENV:-$HOME/.config/familia/whatsapp-sync.env}"

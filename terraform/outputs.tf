@@ -62,3 +62,8 @@ output "omi_convert_function" {
   description = "Converter Lambda (invoke once with {\"backfill\": true})."
   value       = local.omi_enabled ? aws_lambda_function.omi_convert[0].function_name : null
 }
+
+output "whatsapp_sync_user" {
+  description = "IAM user for the scheduled WhatsApp sync (create its key with scripts/create_pi_credentials.sh)."
+  value       = local.whatsapp_sync_enabled ? aws_iam_user.whatsapp_sync[0].name : null
+}

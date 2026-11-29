@@ -712,6 +712,21 @@ AWS_PROFILE=<profile> ./scripts/sync_docs.sh "<docs-bucket-name>" documents \
   "$HOME/Documents/backup/whatsapp/chats=whatsapp"
 ```
 
+**Unattended weekly refresh.** `scripts/whatsapp_sync.sh` decrypts, exports and
+syncs in one go, reading its settings from `~/.config/familia/whatsapp-sync.env`.
+A scheduled job cannot renew an SSO session, so give it the least-privilege
+IAM user from `terraform/iam_whatsapp_sync.tf` (list, upload and delete under
+one prefix only; no reads, no Bedrock):
+
+```bash
+# terraform.tfvars: whatsapp_sync_prefix = "documents/whatsapp/"; then apply and:
+./scripts/create_pi_credentials.sh familia-whatsapp-sync /tmp/wa.env   # then move its two
+# AWS_* lines into ~/.config/familia/whatsapp-sync.env (chmod 600) and delete /tmp/wa.env
+```
+
+Run it from a systemd user timer with `Persistent=true` rather than cron, so a
+week is not skipped when the computer was off at the scheduled time.
+
 ---
 
 ## Omi wearable (second data source, optional)
