@@ -22,27 +22,12 @@ there are no shared secrets.
 
 ```mermaid
 flowchart TD
-    subgraph Local["Your machine"]
-      Disk[Local document folders<br/>+ WhatsApp chats as Markdown]
-    end
+    CLIENT[Client<br/>e.g. the OVOS proxy]
+    SYNC[Document sync<br/>scripts/sync_docs.sh]
 
-    subgraph Pi["Raspberry Pi (OVOS)"]
-      OV[OpenVoice server] -->|OpenAI API, localhost| PX[OpenAI-compat proxy<br/>+ MCP client]
-    end
-
-    subgraph Home["Home LAN"]
-      MCP[home-mcp<br/>MCP Pi]
-      MCP -->|HTTP, outbound only| PROM[Prometheus]
-      MCP -->|allowlisted lights/plugs| HA[Home Assistant]
-      MCP -->|read-only| PLEX[Plex · PhotoPrism]
-      MCP -->|CalDAV / CardDAV| NC[Nextcloud]
-    end
-
-    OMIDEV[Omi wearable + app]
-
-    subgraph AWSOMI["AWS — Omi bucket region (omi-server)"]
-      OB[(S3 Omi webhooks<br/>events/memory · events/day_summary)]
-      OB -->|ObjectCreated| CV[Omi converter Lambda]
+    subgraph AWSOMI["AWS — Omi bucket region"]
+      OB[(S3 Omi webhooks<br/>omi-server repo)]
+      OB -->|ObjectCreated<br/>events/memory · events/day_summary| CV[Omi converter Lambda]
     end
 
     subgraph AWS["AWS — eu-central-1"]
@@ -68,12 +53,14 @@ flowchart TD
       KMS -. encrypts .- SUP
     end
 
-    Disk -->|weekly sync_docs.sh<br/>+ metadata sidecars| S3
-    PX -->|POST /ask, SigV4| API
-    PX -->|SSH, stdio MCP<br/>forced command| MCP
-    OMIDEV -->|webhooks| OB
+    CLIENT -->|POST /ask, SigV4| API
+    SYNC -->|documents + metadata sidecars| S3
     CV -->|Markdown + .metadata.json| S3O
 ```
+
+The voice side (OpenVoiceOS, the proxy and the home-mcp tools on the LAN) and
+the full home + cloud picture live in
+[openvoice_setup](https://github.com/mahdsip/openvoice_setup#full-picture-this-pi-the-home-lan-and-the-familia-cloud).
 
 **Why these choices**
 
