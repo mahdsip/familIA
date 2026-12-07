@@ -19,9 +19,9 @@ ENV_FILE="${FAMILIA_WA_ENV:-$HOME/.config/familia/whatsapp-sync.env}"
 set -a; . "$ENV_FILE"; set +a
 : "${WA_KEY_FILE:?}" "${FAMILIA_BUCKET:?}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WA_DIR="${WA_DIR:-$HOME/Documents/backup/whatsapp}"
+WA_DIR="${WA_DIR:-$HOME/Documents/backup/whatsapp}"   # backups/ in, chats/ out
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/familia-whatsapp-sync.lock"
 flock -n 9 || { echo "another run is in progress" >&2; exit 0; }
 echo "== $(date -Is) whatsapp sync"
-"$HERE/whatsapp_decrypt.sh" "$WA_DIR"
+"$HERE/whatsapp_decrypt.sh" "$WA_DIR/backups" "" "$WA_DIR/chats"
 "$HERE/sync_docs.sh" "$FAMILIA_BUCKET" "${FAMILIA_PREFIX:-documents}" "$WA_DIR/chats=whatsapp"

@@ -3,9 +3,13 @@
 #
 #   scripts/whatsapp_decrypt.sh [INPUT_DIR] [DB_DIR] [CHATS_DIR]
 #
-# 1. Decrypts every new msgstore*.crypt15 in INPUT_DIR into DB_DIR (kept local, not synced).
-# 2. Exports the newest database to one Markdown file per chat in CHATS_DIR
-#    (default INPUT_DIR/chats, inside the Nextcloud-synced folder, in clear text).
+# 1. Decrypts every new FULL backup (msgstore.db.crypt15, msgstore-<date>.N.db.crypt15)
+#    in INPUT_DIR into DB_DIR (kept local, not synced). Incremental backups
+#    (msgstore-increment-*) are zip change sets, not databases, and are skipped.
+#    A backup whose encrypted bytes were already decrypted (WhatsApp keeps dated
+#    copies of the same file) is skipped too; DB_DIR/sources.sha256 tracks them.
+# 2. Exports the database with the most recent message to one Markdown file per
+#    chat in CHATS_DIR (default INPUT_DIR/chats, in clear text).
 #
 # The key is asked interactively (hidden) or read from the file in $WA_KEY_FILE, kept only in an environment variable
 # of the child process, and never written to disk or put on a command line.
@@ -32,13 +36,23 @@ export WA_KEY
 
 shopt -s nullglob
 n=0
-for f in "$IN"/msgstore*.crypt15; do
+MANIFEST="$OUT/sources.sha256"; touch "$MANIFEST"; chmod 600 "$MANIFEST"
+# The undated file first, so its dated copies are recognised as duplicates.
+for f in "$IN"/msgstore.db.crypt15 "$IN"/msgstore-[0-9]*.crypt15; do
+  [ -e "$f" ] || continue
   base="$(basename "$f" .crypt15)"                       # msgstore.db or msgstore-2026-11-29.1.db
   if [ "$base" = "msgstore.db" ]; then                   # undated file is overwritten daily: date it by mtime
     base="msgstore-$(date -r "$f" +%Y-%m-%d_%H%M).db"
   fi
   dest="$OUT/$base"
-  if [ -e "$dest" ]; then echo "skip   $base (already decrypted)"; continue; fi
+  sum="$(sha256sum "$f" | cut -d' ' -f1)"
+  if [ -e "$dest" ]; then
+    grep -q "^$sum " "$MANIFEST" || echo "$sum $base" >> "$MANIFEST"
+    echo "skip   $base (already decrypted)"; continue
+  fi
+  if prev="$(grep -m1 "^$sum " "$MANIFEST")"; then
+    echo "skip   $base (same backup as ${prev#* })"; continue
+  fi
   tmp="$dest.part"
   if "$PY" - "$f" "$tmp" <<'PYEOF'
 import os, sys
@@ -56,7 +70,7 @@ counts = {t: c.execute(f"select count(*) from {t}").fetchone()[0] for t in ("cha
 print("       integrity:", "ok" if ok else "FAILED", counts)
 sys.exit(0 if ok and counts.get("message") else 1)
 PYEOF
-    then mv "$tmp" "$dest"; chmod 600 "$dest"; echo "done   $base"; n=$((n+1))
+    then mv "$tmp" "$dest"; chmod 600 "$dest"; echo "$sum $base" >> "$MANIFEST"; echo "done   $base"; n=$((n+1))
     else rm -f "$tmp"; echo "FAILED verification: $base" >&2; fi
   else
     rm -f "$tmp"; echo "FAILED decrypt: $base (wrong key?)" >&2
@@ -65,7 +79,20 @@ done
 unset WA_KEY
 echo "$n new database(s) in $OUT"
 
-latest="$(ls -1t "$OUT"/*.db 2>/dev/null | head -1 || true)"
+# Newest by content (latest message), not by file time: a re-decrypted old
+# backup must not replace a newer export.
+latest="$("$PY" - "$OUT" <<'PYEOF'
+import glob, sqlite3, sys
+best = (-1, "")
+for p in glob.glob(f"{sys.argv[1]}/*.db"):
+    try:
+        ts = sqlite3.connect(f"file:{p}?mode=ro", uri=True).execute("select max(timestamp) from message").fetchone()[0] or 0
+    except sqlite3.Error:
+        continue
+    best = max(best, (ts, p))
+print(best[1])
+PYEOF
+)"
 if [ -n "$latest" ]; then
   echo "exporting $(basename "$latest")"
   "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS"

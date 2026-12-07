@@ -688,9 +688,16 @@ WA_KEY_FILE=~/.config/familia/whatsapp.key scripts/whatsapp_decrypt.sh BACKUPS_D
 - The key is passed to the decryptor through an environment variable, never a
   command line, and the script prints only integrity results and counts, never
   message content.
-- Each new `.crypt15` becomes a SQLite database in `DB_DIR`. The newest one is
-  exported to `CHATS_DIR/<chat>_<jid>.md`: full history per chat, grouped by
-  day. A file is rewritten only when its content changed, so a sync client does
+- Each new **full** backup (`msgstore.db.crypt15`, `msgstore-<date>.N.db.crypt15`)
+  becomes a SQLite database in `DB_DIR`; dated copies of an already decrypted
+  file are skipped (`DB_DIR/sources.sha256`). The database with the most recent
+  message is exported to `CHATS_DIR/<chat>_<jid>.md`: full history per chat,
+  grouped by day.
+- **Incremental backups are not read.** Recent WhatsApp versions write daily
+  `msgstore-increment-N.db.crypt15` files between full backups. Decrypted, they
+  are zip change sets (JSON tables plus a binary `messages.bin`), not
+  databases, so messages that only exist in increments appear once WhatsApp
+  writes its next full backup. A file is rewritten only when its content changed, so a sync client does
   not re-upload unchanged chats.
 - `CHATS_DIR` holds **clear text**. Keep it on storage you control.
 - Contact names are not in `msgstore.db`, so 1:1 chats are named by phone
