@@ -356,3 +356,20 @@ variable "whatsapp_sync_prefix" {
   type        = string
   default     = ""
 }
+
+variable "orchestrator_max_tools" {
+  description = <<-EOT
+    Live tools: maximum number of tools a client may declare in one /ask
+    request. Requests above it are rejected with HTTP 400, so keep it above the
+    number of tools the MCP server lists (home-mcp with every module: 43, of
+    which the OVOS proxy declares 41).
+  EOT
+  type        = number
+  default     = 64
+}
+
+variable "orchestrator_max_tools_json_chars" {
+  description = "Live tools: maximum size (characters of JSON) of the declared tool list; larger requests get HTTP 400."
+  type        = number
+  default     = 80000
+}
