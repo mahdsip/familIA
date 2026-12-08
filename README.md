@@ -745,6 +745,18 @@ one prefix only; no reads, no Bedrock):
 Run it from a systemd user timer with `Persistent=true` rather than cron, so a
 week is not skipped when the computer was off at the scheduled time.
 
+**On an always-on host** (for example a Raspberry Pi with 32-bit Raspberry Pi
+OS, where AWS CLI v2 does not exist), the same script runs headless:
+
+- `WA_REMOTE_DIR` makes `whatsapp_fetch.py` download the full backups from
+  Nextcloud over WebDAV, so no desktop sync client is needed.
+- `WA_UPLOADER=boto3` replaces `sync_docs.sh` with `whatsapp_s3_sync.py`, which
+  writes the same documents and sidecars with boto3 and needs no S3 reads.
+- `NC_CERT_SHA256` pins a self-signed LAN Nextcloud certificate.
+- Under systemd, pass the secrets with `LoadCredential=` (`whatsapp.key`,
+  `*.env`, `familia.config.json`) instead of files the service user can read.
+- Venv: `python3 -m venv <venv> && <venv>/bin/pip install -r scripts/requirements-whatsapp.txt`.
+
 ---
 
 ## Omi wearable (second data source, optional)

@@ -1,0 +1,5 @@
+# Python venv for the WhatsApp sync (whatsapp_decrypt.sh, whatsapp_s3_sync.py).
+# wa-crypt-tools 0.1.0 on PyPI cannot read current crypt15 headers: pin main.
+# The pinned code receives the 64-digit key: review it before changing the pin.
+wa-crypt-tools @ git+https://github.com/ElDavoo/wa-crypt-tools@b6f67453d19e443f53f57da0361f3ef5e8b6821d
+boto3==1.43.123

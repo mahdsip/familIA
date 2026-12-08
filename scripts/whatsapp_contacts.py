@@ -5,7 +5,8 @@
 
 Sources, in priority order (the first name found for a number wins):
   1. Nextcloud address books over CardDAV, when NC_URL, NC_USER and
-     NC_APP_PASSWORD are set (use a Nextcloud app password, not the login one).
+     NC_APP_PASSWORD (or NC_PASSWORD) are set; use a Nextcloud app password.
+     See nc_http.py for NC_CERT_SHA256 (self-signed LAN certificates).
   2. Any vCard files given on the command line (e.g. a phone contacts backup).
 
 Numbers are normalised to international format without "+", as WhatsApp
@@ -13,14 +14,12 @@ stores them. Numbers without a country code get WA_DEFAULT_CC (default 34).
 Only names and numbers are kept; the output is written with mode 600.
 Nothing about the contacts is printed, only counts.
 """
-import base64
 import json
 import os
 import quopri
 import re
 import sys
 import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -95,23 +94,27 @@ def parse_vcards(text):
 
 def carddav_exports(url, user, password, timeout=60):
     """Yield the vCard export of every address book of the user."""
-    auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+    import nc_http
     home = f"{url.rstrip('/')}/remote.php/dav/addressbooks/users/{urllib.parse.quote(user)}/"
-    req = urllib.request.Request(home, method="PROPFIND", headers={
-        "Authorization": auth, "Depth": "1", "Content-Type": "application/xml"},
-        data=b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>')
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        tree = ET.fromstring(r.read())
+    status, body = nc_http.read("PROPFIND", home, user, password, timeout=timeout,
+                                headers={"Depth": "1", "Content-Type": "application/xml"},
+                                body=b'<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop>'
+                                     b'<d:resourcetype/></d:prop></d:propfind>')
+    if status != 207:
+        raise RuntimeError(f"CardDAV PROPFIND returned HTTP {status}")
     ns = {"d": "DAV:", "card": "urn:ietf:params:xml:ns:carddav"}
     base = urllib.parse.urlsplit(url)
-    for resp in tree.findall("d:response", ns):
+    for resp in ET.fromstring(body).findall("d:response", ns):
         if resp.find(".//d:resourcetype/card:addressbook", ns) is None:
             continue
         href = resp.findtext("d:href", namespaces=ns)
+        if href.rstrip("/").rsplit("/", 1)[-1].startswith("z-"):  # system / app-generated books
+            continue
         export = urllib.parse.urlunsplit((base.scheme, base.netloc, href, "export", ""))
-        with urllib.request.urlopen(urllib.request.Request(export, headers={"Authorization": auth}),
-                                    timeout=timeout) as r:
-            yield r.read().decode("utf-8", "replace")
+        status, data = nc_http.read("GET", export, user, password, timeout=timeout)
+        if status != 200:
+            raise RuntimeError(f"CardDAV export returned HTTP {status}")
+        yield data.decode("utf-8", "replace")
 
 
 def main(argv):
@@ -119,7 +122,8 @@ def main(argv):
         sys.exit(__doc__)
     out, files = Path(argv[0]), argv[1:]
     texts = []
-    url, user, pw = (os.environ.get(k, "") for k in ("NC_URL", "NC_USER", "NC_APP_PASSWORD"))
+    url, user = os.environ.get("NC_URL", ""), os.environ.get("NC_USER", "")
+    pw = os.environ.get("NC_APP_PASSWORD") or os.environ.get("NC_PASSWORD", "")
     books = 0
     if url and user and pw:
         for t in carddav_exports(url, user, pw):
