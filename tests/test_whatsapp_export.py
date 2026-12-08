@@ -75,3 +75,18 @@ def test_carriage_returns_normalised_and_stable(db, tmp_path):
     before = f.stat().st_mtime_ns
     exp.main(str(db), str(out))
     assert f.stat().st_mtime_ns == before
+
+
+def test_business_view_once_and_revoked_types_are_labelled(db, tmp_path):
+    c = sqlite3.connect(db)
+    c.executemany("insert into message(chat_row_id,from_me,sender_jid_row_id,timestamp,"
+                  "message_type,text_data) values (?,?,?,?,?,?)",
+                  [(1, 0, 0, T0 + 200_000 + i, t, None) for i, t in enumerate((27, 42, 55, 64))])
+    c.commit()
+    out = tmp_path / "chats"
+    exp.main(str(db), str(out))
+    text = next(out.glob("*111.md")).read_text(encoding="utf-8")
+    for label in ("[mensaje de empresa]", "[foto de una sola visualización]",
+                  "[mensaje interactivo de empresa]", "[mensaje eliminado]"):
+        assert label in text
+    assert "[tipo" not in text

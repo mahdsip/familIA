@@ -15,7 +15,9 @@ from pathlib import Path
 
 TYPES = {1: "imagen", 2: "audio", 3: "vídeo", 4: "contacto", 5: "ubicación", 9: "documento",
          13: "gif", 14: "contacto", 15: "mensaje eliminado", 16: "ubicación en directo",
-         20: "sticker", 90: "llamada", 99: "mensaje eliminado"}
+         20: "sticker", 27: "mensaje de empresa", 42: "foto de una sola visualización",
+         55: "mensaje interactivo de empresa", 64: "mensaje eliminado", 90: "llamada",
+         99: "mensaje eliminado"}
 SYSTEM_TYPES = {7, 10, 11, 12}  # system notices (group events, encryption notices, ...)
 
 
