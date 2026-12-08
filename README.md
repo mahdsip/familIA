@@ -700,8 +700,15 @@ WA_KEY_FILE=~/.config/familia/whatsapp.key scripts/whatsapp_decrypt.sh BACKUPS_D
   writes its next full backup. A file is rewritten only when its content changed, so a sync client does
   not re-upload unchanged chats.
 - `CHATS_DIR` holds **clear text**. Keep it on storage you control.
-- Contact names are not in `msgstore.db`, so 1:1 chats are named by phone
-  number; groups use their subject. Media becomes a placeholder such as
+- Contact names are not in `msgstore.db`. `scripts/whatsapp_contacts.py` builds
+  a local phone → name map (`~/.local/share/familia/whatsapp-contacts.json`,
+  mode 600) from your Nextcloud address books over CardDAV (`NC_URL`,
+  `NC_USER`, `NC_APP_PASSWORD`: create an app password in Nextcloud) and/or
+  vCard files (`WA_CONTACT_FILES`). With it, 1:1 chats and group senders are
+  named; without it they show the number. Groups use their subject. Chats that
+  WhatsApp keeps under a privacy id (`@lid`) are resolved to the phone number
+  via `jid_map` and merged with that person's chat. Named chats put other
+  people's names in the knowledge base: decide before enabling it. Media becomes a placeholder such as
   `[imagen]`; system notices are skipped.
 - Tests (synthetic data): `python -m pytest tests/test_whatsapp_export.py`.
 

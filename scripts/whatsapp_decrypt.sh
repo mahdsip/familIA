@@ -10,6 +10,8 @@
 #    copies of the same file) is skipped too; DB_DIR/sources.sha256 tracks them.
 # 2. Exports the database with the most recent message to one Markdown file per
 #    chat in CHATS_DIR (default INPUT_DIR/chats, in clear text).
+#    If $WA_CONTACTS (default ~/.local/share/familia/whatsapp-contacts.json, see
+#    whatsapp_contacts.py) exists, chats and group senders are named from it.
 #
 # The key is asked interactively (hidden) or read from the file in $WA_KEY_FILE, kept only in an environment variable
 # of the child process, and never written to disk or put on a command line.
@@ -95,7 +97,12 @@ PYEOF
 )"
 if [ -n "$latest" ]; then
   echo "exporting $(basename "$latest")"
-  "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS"
+  CONTACTS="${WA_CONTACTS:-$HOME/.local/share/familia/whatsapp-contacts.json}"
+  if [ -f "$CONTACTS" ]; then
+    "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS" "$CONTACTS"
+  else
+    "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS"
+  fi
 else
   echo "no decrypted database to export" >&2
 fi
