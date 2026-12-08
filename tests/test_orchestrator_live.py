@@ -134,8 +134,8 @@ def test_live_continuation_returns_answer(bedrock):
         "topic": None,
         "sources": [],
     }
-    # Classifier ran only on the first round.
-    assert len(fake.invoke_calls) == 1
+    # The classifier runs on every round: it rebuilds the tool selection.
+    assert len(fake.invoke_calls) == 2
     last_user = fake.converse_calls[1]["messages"][-1]
     assert last_user == {
         "role": "user",
@@ -241,3 +241,62 @@ def test_client_now():
     assert h._client_now("2026-10-31T18:05:33+01:00") == "2026-10-31T18:05+01:00"
     assert h._client_now("2026-10-31T18:05:33").endswith("+00:00")  # naive -> UTC now
     assert h._client_now(None).endswith("+00:00")
+
+
+# ------------------------------------------------------------- tool selection
+MULTI_TOOLS = TOOLS + [
+    {"name": "ha_control", "description": "Switch a light or plug.", "input_schema": {"type": "object", "properties": {}}},
+    {"name": "nc_agenda", "description": "Calendar events.", "input_schema": {"type": "object", "properties": {}}},
+    {"name": "nc_tasks", "description": "Open tasks.", "input_schema": {"type": "object", "properties": {}}},
+]
+
+
+def sent_tools(fake, i=0):
+    return [t["toolSpec"]["name"] for t in fake.converse_calls[i]["toolConfig"]["tools"]]
+
+
+def test_only_tools_of_the_chosen_modules_are_sent(bedrock):
+    fake = bedrock(dict(LIVE_INTENT, modules=["nc"]), [text_reply("Mañana tienes dentista.")])
+    status, body = call({"question": "¿Qué tengo mañana?", "tools": MULTI_TOOLS})
+    assert status == 200 and body["mode"] == "live"
+    assert sent_tools(fake) == ["nc_agenda", "nc_tasks"]
+    assert '"modules"' in fake.invoke_calls[0]["system"]
+
+
+def test_empty_or_unknown_modules_send_every_tool(bedrock):
+    for modules in ([], ["fhir"], "nc", None):
+        fake = bedrock(dict(LIVE_INTENT, modules=modules), [text_reply("ok")])
+        call({"question": "¿Cómo está todo?", "tools": MULTI_TOOLS})
+        assert len(sent_tools(fake)) == len(MULTI_TOOLS), modules
+
+
+def test_model_cannot_call_a_tool_outside_the_selection(bedrock):
+    bedrock(dict(LIVE_INTENT, modules=["nc"]), [tool_use_reply(("t1", "ha_control", {}))])
+    status, body = call({"question": "¿Qué tengo mañana?", "tools": MULTI_TOOLS})
+    assert status == 200 and body["mode"] == "live" and body["answer"] == h._LIVE_GAVE_UP
+
+
+def test_continuation_keeps_used_modules_and_reclassifies(bedrock):
+    fake = bedrock(dict(LIVE_INTENT, modules=["prom"]),
+                   [tool_use_reply(("t1", "prom_device_status", {"device": "pihole"}))])
+    _, first = call({"question": "¿Cómo está el pihole? Y apaga la luz", "tools": MULTI_TOOLS})
+    assert sent_tools(fake, 0) == ["prom_devices_overview", "prom_device_status"]
+    fake.intent = dict(LIVE_INTENT, modules=["ha"])
+    fake.converse_replies.append(text_reply("Hecho."))
+    status, body = call({"question": "¿Cómo está el pihole? Y apaga la luz", "tools": MULTI_TOOLS,
+                         "messages": first["messages"],
+                         "tool_results": [{"tool_use_id": "t1", "status": "success", "content": {"up": True}}]})
+    assert status == 200 and body["answer"] == "Hecho."
+    assert sent_tools(fake, 1) == ["prom_devices_overview", "prom_device_status", "ha_control"]
+
+
+def test_continuation_falls_back_to_every_tool_if_classifier_fails(bedrock):
+    fake = bedrock(dict(LIVE_INTENT, modules=["prom"]),
+                   [tool_use_reply(("t1", "prom_device_status", {"device": "pihole"}))])
+    _, first = call({"question": "¿Cómo está el pihole?", "tools": MULTI_TOOLS})
+    fake.intent = ["not json at all"] * 5
+    fake.invoke_calls.clear()
+    fake.converse_replies.append(text_reply("Bien."))
+    status, _ = call({"question": "¿Cómo está el pihole?", "tools": MULTI_TOOLS, "messages": first["messages"],
+                      "tool_results": [{"tool_use_id": "t1", "status": "success", "content": {"up": True}}]})
+    assert status == 200 and len(sent_tools(fake, 1)) == len(MULTI_TOOLS)

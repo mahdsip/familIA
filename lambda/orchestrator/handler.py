@@ -111,13 +111,17 @@ _INTENT_SYSTEM = (
     "Eres un enrutador de consultas para un asistente familiar privado. "
     "Recibes una pregunta del usuario y devuelves EXCLUSIVAMENTE un objeto JSON "
     "válido (sin texto adicional, sin markdown) con esta forma exacta:\n"
-    '{"is_personal": true|false, "is_live": true|false, "owner": <clave|null>, '
-    '"topic": <clave|null>, "optimized_query": "<texto>"}\n\n'
+    '{"is_personal": true|false, "is_live": true|false, "modules": [<prefijo>, ...], '
+    '"owner": <clave|null>, "topic": <clave|null>, "optimized_query": "<texto>"}\n\n'
     "Reglas:\n"
     "- is_live = true SOLO si se te indica una lista de herramientas en vivo y la "
     "pregunta necesita datos actuales o históricos que esas herramientas "
     "proporcionan (estado de dispositivos o servicios de la casa, domótica, "
     "multimedia, fotos). Si no hay herramientas en vivo, is_live = false.\n"
+    "- modules: si is_live = true, los módulos de herramientas que hacen falta para "
+    "responder. El módulo de una herramienta es la parte de su nombre antes del primer "
+    "'_' (p. ej. 'prom' en prom_device_status). Pon todos los que puedan hacer falta "
+    "y ninguno más. Si is_live = false, modules = [].\n"
     "- is_personal = true SOLO si la pregunta trata sobre la familia del usuario, "
     "sus personas, documentos, salud, finanzas, papeles o vida personal. "
     "Preguntas de conocimiento general (historia, ciencia, definiciones, cómo "
@@ -180,10 +184,11 @@ def _invoke_model(system, user_text, max_tokens=512, temperature=0.0):
 
 
 def _classify(question, tools=None):
-    """Return (route, owner, topic, optimized_query) with safe fallbacks.
+    """Return (route, owner, topic, optimized_query, modules) with safe fallbacks.
 
     route is "live" (only possible when tools were declared), "personal" or
-    "general".
+    "general". modules is the set of tool modules (name prefixes) the classifier
+    picked for a live question; empty means "no usable choice".
     """
     try:
         raw = _invoke_model(_INTENT_SYSTEM, _intent_prompt(question, tools), max_tokens=300)
@@ -192,7 +197,7 @@ def _classify(question, tools=None):
         logger.exception("intent classification failed; defaulting to personal")
         # Fail safe: treat as personal so we consult the documents rather than
         # answering from general knowledge about the family.
-        return "personal", None, None, question
+        return "personal", None, None, question, set()
 
     is_live = bool(tools) and data.get("is_live") is True
     is_personal = bool(data.get("is_personal", True))
@@ -206,7 +211,10 @@ def _classify(question, tools=None):
     if topic not in KNOWN_TOPICS:
         topic = None
     route = "live" if is_live else ("personal" if is_personal else "general")
-    return route, owner, topic, optimized
+    raw_modules = data.get("modules")
+    available = {_module(t["name"]) for t in tools or []}
+    modules = {m for m in raw_modules if isinstance(m, str)} & available if isinstance(raw_modules, list) else set()
+    return route, owner, topic, optimized, modules
 
 
 def _strip_json(text):
@@ -361,6 +369,22 @@ def _validate_tools(raw):
     return tools
 
 
+def _module(name):
+    """Tool module = name prefix before the first '_' (prom_device_status -> prom)."""
+    return name.split("_", 1)[0]
+
+
+def _select_tools(tools, modules):
+    """Only the tools of the chosen modules; all of them when the choice is empty.
+
+    Sending fewer tool specs to Converse is what keeps live questions cheap; an
+    empty or unusable choice must never make a question fail, so it falls back
+    to every declared tool (the behaviour before the selection existed).
+    """
+    chosen = [t for t in tools if _module(t["name"]) in modules] if modules else []
+    return chosen or tools
+
+
 def _tool_config(tools):
     return {
         "tools": [
@@ -480,11 +504,18 @@ def _live_turn(messages, tools, now):
     return _live_answer(text or _LIVE_EMPTY)
 
 
-def _continue_live(payload, tools, now):
-    """Second+ round: append the client's tool results and ask the model again."""
+def _continue_live(payload, question, tools, now):
+    """Second+ round: append the client's tool results and ask the model again.
+
+    The client resends every tool; the selection is rebuilt from a fresh
+    classification plus the modules of the tools already used in the transcript.
+    """
     if not tools:
         raise _BadRequest("'tools' must be resent with tool results.")
     messages = _validate_messages(payload.get("messages"))
+    used = {_module(u.get("name", "")) for m in messages if m.get("role") == "assistant" for u in _tool_uses(m)}
+    _, _, _, _, modules = _classify(question, tools)
+    tools = _select_tools(tools, (modules | used) if modules else set())
     expected = {u.get("toolUseId") for u in _tool_uses(messages[-1])}
     results = payload.get("tool_results")
     if not expected or not isinstance(results, list):
@@ -520,19 +551,22 @@ def handler(event, context):
         now = _client_now(payload.get("client_time"))
         if payload.get("messages") is not None or payload.get("tool_results") is not None:
             # Return-of-control continuation: skip classification.
-            return _response(200, _continue_live(payload, tools, now))
+            return _response(200, _continue_live(payload, question, tools, now))
     except _BadRequest as exc:
         return _response(400, {"error": str(exc)})
     except Exception:
         logger.exception("live tool round failed")
         return _response(502, {"error": "Live tools layer error."})
 
-    route, owner, topic, optimized = _classify(question, tools)
+    route, owner, topic, optimized, modules = _classify(question, tools)
 
     if route == "live":
+        selected = _select_tools(tools, modules)
+        logger.info("live: %d of %d tools (modules: %s)", len(selected), len(tools),
+                    ",".join(sorted(modules)) or "all")
         try:
             first = [{"role": "user", "content": [{"text": question}]}]
-            return _response(200, _live_turn(first, tools, now))
+            return _response(200, _live_turn(first, selected, now))
         except Exception:
             logger.exception("live tool round failed")
             return _response(502, {"error": "Live tools layer error."})

@@ -566,6 +566,13 @@ Design notes:
 - **Backward compatible.** Without `tools`, `/ask` behaves exactly as before.
   If the MCP Pi is down, the proxy declares no tools and familIA keeps
   answering from documents and general knowledge.
+- **Only the tools a question needs.** The client declares every tool, but
+  the classifier also picks the tool *modules* (name prefix before the first
+  `_`, e.g. `prom`, `ha`, `nc`) the question needs, and Converse only gets
+  those tool specs. Later rounds re-classify and keep the modules already used.
+  An empty or unknown choice sends every tool, so a question never fails for
+  it. The limits on declared tools are `orchestrator_max_tools` (64) and
+  `orchestrator_max_tools_json_chars` (80000).
 - **Stateless Lambda.** The Converse transcript (`messages`) travels with the
   Pi between rounds; the Lambda validates its shape and size, accepts results
   only for the pending `toolUseId`s, and stops after
