@@ -12,6 +12,7 @@
 #    chat in CHATS_DIR (default INPUT_DIR/chats, in clear text).
 #    If $WA_CONTACTS (default ~/.local/share/familia/whatsapp-contacts.json, see
 #    whatsapp_contacts.py) exists, chats and group senders are named from it.
+#    If $WA_DAYS_DIR is set, a per-day index is written there too.
 #
 # The key is asked interactively (hidden) or read from the file in $WA_KEY_FILE, kept only in an environment variable
 # of the child process, and never written to disk or put on a command line.
@@ -98,11 +99,10 @@ PYEOF
 if [ -n "$latest" ]; then
   echo "exporting $(basename "$latest")"
   CONTACTS="${WA_CONTACTS:-$HOME/.local/share/familia/whatsapp-contacts.json}"
-  if [ -f "$CONTACTS" ]; then
-    "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS" "$CONTACTS"
-  else
-    "$PY" "$HERE/whatsapp_export_md.py" "$latest" "$CHATS"
-  fi
+  args=("$latest" "$CHATS")
+  [ -f "$CONTACTS" ] && args+=("$CONTACTS")
+  [ -n "${WA_DAYS_DIR:-}" ] && args+=(--days "$WA_DAYS_DIR")   # per-day index for familia-mcp
+  "$PY" "$HERE/whatsapp_export_md.py" "${args[@]}"
 else
   echo "no decrypted database to export" >&2
 fi

@@ -67,3 +67,8 @@ output "whatsapp_sync_user" {
   description = "IAM user for the scheduled WhatsApp sync (create its key with scripts/create_pi_credentials.sh)."
   value       = local.whatsapp_sync_enabled ? aws_iam_user.whatsapp_sync[0].name : null
 }
+
+output "omi_read_user" {
+  description = "Read-only IAM user for scripts/omi_fetch.py (create its key with scripts/create_pi_credentials.sh)."
+  value       = local.omi_read_enabled ? aws_iam_user.omi_read[0].name : null
+}

@@ -12,6 +12,7 @@
 #   WA_DIR=<dir>                        default ~/Documents/backup/whatsapp; or set
 #   WA_BACKUPS_DIR / WA_CHATS_DIR       separately (the chats folder must be named "chats")
 #   WA_DB_DIR / WA_CONTACTS / WA_VENV   decrypted DBs, contact map, Python venv
+#   WA_DAYS_DIR=<dir>                   (optional) per-day index for familia-mcp conv_* tools
 #   NC_URL / NC_USER / NC_APP_PASSWORD  (optional) Nextcloud: contact names over
 #                                       CardDAV; NC_PASSWORD is accepted too
 #   NC_CERT_SHA256                      pin a self-signed Nextcloud certificate

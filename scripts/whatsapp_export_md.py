@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export a decrypted WhatsApp msgstore.db to one Markdown file per chat.
 
-  whatsapp_export_md.py DB OUT_DIR [CONTACTS_JSON]
+  whatsapp_export_md.py DB OUT_DIR [CONTACTS_JSON] [--days DAYS_DIR]
 
 Each run rewrites every chat file from the full database (backups are full
 snapshots) but only touches a file when its content changed, so Nextcloud does
@@ -14,6 +14,10 @@ under a privacy id (@lid) are resolved to the phone number through the
 jid_map table and merged with the phone-number chat of the same person.
 Markdown files in OUT_DIR that no chat produces any more (renamed or merged
 chats) are deleted, so OUT_DIR must only hold this exporter's output.
+
+--days DAYS_DIR also writes DAYS_DIR/YYYY/YYYY-MM-DD.json: for every day with
+messages, each chat's name, group flag, message count, first and last time and
+the day's lines ("HH:MM who: text"). familia-mcp's conv_* tools read it.
 """
 import json
 import re
@@ -50,7 +54,7 @@ def load_contacts(path):
     return {str(k): str(v) for k, v in data.items() if str(v).strip()}
 
 
-def main(db, out_dir, contacts_path=None):
+def main(db, out_dir, contacts_path=None, days_dir=None):
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     need = {"message": {"chat_row_id", "timestamp", "from_me", "message_type", "text_data"},
             "chat": {"_id", "jid_row_id", "subject"}, "jid": {"_id", "raw_string", "user"}}
@@ -96,6 +100,7 @@ def main(db, out_dir, contacts_path=None):
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    days = {}  # "YYYY-MM-DD" -> list of chat entries
     produced = set()
     written = unchanged = empty = 0
     for g in groups.values():
@@ -111,6 +116,7 @@ def main(db, out_dir, contacts_path=None):
             f"SELECT m.timestamp, m.from_me, m.message_type, m.text_data, {sender_sel} "
             f"FROM message m WHERE m.chat_row_id IN ({marks}) ORDER BY m.timestamp, m._id", g["ids"]).fetchall()
         lines, current_day, n = [], None, 0
+        day_lines = {}
         for ts, from_me, mtype, text, sender_id in rows:
             if mtype in SYSTEM_TYPES and not text:
                 continue
@@ -131,12 +137,17 @@ def main(db, out_dir, contacts_path=None):
                 who = person(sender_id) or title
             else:
                 who = title
-            body = body.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n  ")
+            body = body.replace("\r\n", "\n").replace("\r", "\n")
+            day_lines.setdefault(day, []).append(f"{when:%H:%M} {who}: {body}")
+            body = body.replace("\n", "\n  ")
             lines.append(f"- **{when:%H:%M}** {who}: {body}")
             n += 1
         if n == 0:
             empty += 1
             continue
+        for day, dl in day_lines.items():
+            days.setdefault(day, []).append({"chat": title, "group": is_group, "messages": len(dl),
+                                             "first": dl[0][:5], "last": dl[-1][:5], "lines": dl})
         head = ["---", f"title: {title!r}", f"jid: {g['raw']!r}", f"group: {str(is_group).lower()}",
                 f"messages: {n}", "---", "", f"# {title}"]
         content = "\n".join(head + lines) + "\n"
@@ -153,12 +164,45 @@ def main(db, out_dir, contacts_path=None):
         if old.name not in produced:
             old.unlink()
             removed += 1
+    day_note = ""
+    if days_dir:
+        day_note = ", " + write_days(Path(days_dir), days)
     named = sum(1 for g in groups.values() if g["phone"] and g["phone"] in contacts)
     print(f"       markdown: {written} written, {unchanged} unchanged, {removed} removed, "
-          f"{empty} empty chats skipped, {named} chats named from contacts -> {out}")
+          f"{empty} empty chats skipped, {named} chats named from contacts{day_note} -> {out}")
+
+
+def write_days(root, days):
+    """One JSON per day; only changed files are rewritten, stale ones removed."""
+    root.mkdir(parents=True, exist_ok=True)
+    wanted, written = set(), 0
+    for day, chats in days.items():
+        path = root / day[:4] / f"{day}.json"
+        wanted.add(path)
+        chats = sorted(chats, key=lambda c: (c["first"], c["chat"]))
+        data = (json.dumps({"date": day, "chats": chats}, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+        if path.exists() and path.read_bytes() == data:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        written += 1
+    removed = 0
+    for old in root.glob("*/*.json"):
+        if old not in wanted:
+            old.unlink()
+            removed += 1
+    return f"days: {len(days)} ({written} written, {removed} removed)"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
+    args = sys.argv[1:]
+    days_arg = None
+    if "--days" in args:
+        i = args.index("--days")
+        if i + 1 >= len(args):
+            sys.exit(__doc__)
+        days_arg = args[i + 1]
+        del args[i:i + 2]
+    if len(args) not in (2, 3):
         sys.exit(__doc__)
-    main(*sys.argv[1:])
+    main(*args, days_dir=days_arg)

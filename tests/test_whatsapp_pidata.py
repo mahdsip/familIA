@@ -89,3 +89,36 @@ def test_dry_run_changes_nothing(tmp_path):
     state = {}
     assert ws.sync(s3, root, "bkt", "documents/whatsapp", cfg_for(tmp_path), state, dry_run=True) == (2, 0, 1)
     assert s3.puts == [] and s3.deleted == [] and "documents/whatsapp/x.md" in s3.objects
+
+
+import omi_fetch as of  # noqa: E402
+
+
+class FakeOmiS3:
+    def __init__(self, objects):
+        self.objects, self.gets = objects, []
+
+    def get_paginator(self, _):
+        objs = self.objects
+        return type("P", (), {"paginate": lambda s, Bucket, Prefix: [{"Contents": [
+            {"Key": k, "ETag": f'"{v[0]}"', "LastModified": datetime(2026, 11, 28, tzinfo=timezone.utc)}
+            for k, v in sorted(objs.items()) if k.startswith(Prefix)]}]})()
+
+    def get_object(self, Bucket, Key):
+        self.gets.append(Key)
+        return {"Body": type("B", (), {"read": lambda s: self.objects[Key][1]})()}
+
+
+def test_omi_fetch_mirrors_and_prunes(tmp_path):
+    s3 = FakeOmiS3({"resumenes/2026/2026-11-28.md": ("e1", b"resumen"),
+                    "resumenes/2026/2026-11-28.md.metadata.json": ("e2", b"{}"),
+                    "conversaciones/2026/11/2026-11-28_a.md": ("e3", b"conv"),
+                    "export/memorias.md": ("e4", b"no")})
+    assert of.fetch(s3, "b", tmp_path) == (2, 0, 0)
+    assert (tmp_path / "resumenes/2026/2026-11-28.md").read_bytes() == b"resumen"
+    assert not (tmp_path / "export").exists() and not list(tmp_path.rglob("*.metadata.json"))
+    s3.gets.clear()
+    assert of.fetch(s3, "b", tmp_path) == (0, 2, 0) and s3.gets == []
+    del s3.objects["conversaciones/2026/11/2026-11-28_a.md"]
+    assert of.fetch(s3, "b", tmp_path) == (0, 1, 1)
+    assert not (tmp_path / "conversaciones/2026/11/2026-11-28_a.md").exists()

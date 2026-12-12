@@ -88,3 +88,23 @@ def test_without_contacts_numbers_are_shown(tmp_path):
     exp.main(str(db), str(out))
     assert sorted(p.name for p in out.glob("*.md")) == ["+34611111111_34611111111.md", "Familia_1-2.md"]
     assert "+34622222222: hola grupo" in (out / "Familia_1-2.md").read_text(encoding="utf-8")
+
+
+def test_days_index(tmp_path):
+    db = db_with_lid(tmp_path)
+    contacts = tmp_path / "contacts.json"
+    contacts.write_text(json.dumps({"34622222222": "Persona Dos"}))
+    days = tmp_path / "dias"
+    (days / "1999").mkdir(parents=True)
+    (days / "1999" / "1999-01-01.json").write_text("{}")  # stale
+    exp.main(str(db), str(tmp_path / "chats"), str(contacts), days_dir=str(days))
+    files = sorted(p.relative_to(days).as_posix() for p in days.rglob("*.json"))
+    assert len(files) == 1 and files[0].startswith("2023/")
+    data = json.loads((days / files[0]).read_text(encoding="utf-8"))
+    by_chat = {c["chat"]: c for c in data["chats"]}
+    assert by_chat["Familia"]["group"] is True and by_chat["Familia"]["messages"] == 2
+    assert any("Persona Dos: hola grupo" in line for line in by_chat["Familia"]["lines"])
+    assert by_chat["+34611111111"]["messages"] == 2
+    mtime = (days / files[0]).stat().st_mtime_ns
+    exp.main(str(db), str(tmp_path / "chats"), str(contacts), days_dir=str(days))
+    assert (days / files[0]).stat().st_mtime_ns == mtime  # unchanged -> not rewritten

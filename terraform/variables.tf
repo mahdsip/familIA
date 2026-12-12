@@ -373,3 +373,9 @@ variable "orchestrator_max_tools_json_chars" {
   type        = number
   default     = 80000
 }
+
+variable "enable_omi_read_user" {
+  description = "Create the read-only IAM user that mirrors the Omi summaries and conversations to a home host (scripts/omi_fetch.py)."
+  type        = bool
+  default     = false
+}
