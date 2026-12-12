@@ -100,6 +100,7 @@ resource "aws_lambda_function" "orchestrator" {
       MAX_TOOL_ROUNDS         = tostring(var.orchestrator_max_tool_rounds)
       MAX_TOOLS               = tostring(var.orchestrator_max_tools)
       MAX_TOOLS_JSON_CHARS    = tostring(var.orchestrator_max_tools_json_chars)
+      MAX_TOOL_RESULT_CHARS   = tostring(var.orchestrator_max_tool_result_chars)
       # Owners/topics come from gitignored tfvars — never the repo.
       OWNERS    = join(",", var.orchestrator_known_owners)
       TOPICS    = join(",", var.orchestrator_known_topics)

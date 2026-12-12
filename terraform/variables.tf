@@ -379,3 +379,9 @@ variable "enable_omi_read_user" {
   type        = bool
   default     = false
 }
+
+variable "orchestrator_max_tool_result_chars" {
+  description = "Live tools: largest tool result (characters) given to the model; longer ones are cut. day_overview gathers many sources, so keep it at least as large as the proxy's MCP_MAX_RESULT_CHARS."
+  type        = number
+  default     = 12000
+}
