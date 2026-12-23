@@ -9,7 +9,8 @@ Claude through Bedrock Converse, one call each. Results are cached by the
 sha256 of the transcript (OUT_DIR/.food-cache.json), so a conversation is
 analysed once and a changed one again. --max-calls bounds one run (the rest is
 done the next night). --days N only looks at the last N days (default: all).
-Needs bedrock:InvokeModel on the model (IAM user familia-omi-read) and AWS_REGION.
+Needs bedrock:InvokeModel on the model (IAM user familia-omi-read). The Bedrock
+region is FOOD_REGION (default eu-central-1), independent of the bucket's region.
 Omi only hears what is said aloud, so the result is "what he said he ate", never
 a complete diet; the readers (home-mcp food_day) say so.
 """
@@ -180,7 +181,7 @@ def main(argv=None):
     ap.add_argument("--days", type=int)
     args = ap.parse_args(argv)
     import boto3
-    run(args.omi_dir, args.out_dir, boto3.client("bedrock-runtime"), args.model_id, args.max_calls, args.days)
+    run(args.omi_dir, args.out_dir, boto3.client("bedrock-runtime", region_name=os.environ.get("FOOD_REGION", "eu-central-1")), args.model_id, args.max_calls, args.days)
 
 
 if __name__ == "__main__":
