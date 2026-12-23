@@ -47,7 +47,8 @@ SYSTEM = (
     "recetas, series, vídeos, noticias o comida que solo se menciona de pasada. En caso de duda, no lo incluyas. "
     "La cita de 'evidence' debe ser literal y corta (máx. 140 caracteres).\n"
     'Responde solo con JSON: {"meals":[{"meal":"desayuno|comida|cena|merienda|picoteo|bebida",'
-    '"items":["..."],"when":"HH:MM o vacío","confidence":"alta|media|baja","evidence":"cita"}]}. '
+    '"items":["..."],"status":"consumido|oferta|deseo|plan|mención","confidence":"alta|media|baja","evidence":"cita"}]}. '
+    'Pon en status "consumido" solo si ya se ha consumido o se está consumiendo; el resto se descarta después. '
     'Si no hay nada: {"meals":[]}.'
 )
 
@@ -90,10 +91,13 @@ def clean_meals(data):
         evidence = str(m.get("evidence", "")).strip()[:140]
         if meal not in MEALS or not items or not evidence:
             continue
-        when = str(m.get("when", "")).strip()
+        if str(m.get("status", "")).strip().lower() != "consumido":
+            continue
         conf = str(m.get("confidence", "")).strip().lower()
-        out.append({"meal": meal, "items": items, "when": when if re.fullmatch(r"\d{1,2}:\d{2}", when) else "",
-                    "confidence": conf if conf in CONFIDENCE else "media", "evidence": evidence})
+        if conf == "baja":
+            continue
+        out.append({"meal": meal, "items": items, "confidence": conf if conf in CONFIDENCE else "media",
+                    "evidence": evidence})
     return out
 
 
@@ -163,7 +167,7 @@ def run(omi_dir, out_dir, client, model_id=DEFAULT_MODEL, max_calls=400, days=No
                 continue
             hit = cache[path.stem] = {"sha256": digest, "meals": meals}
         for m in hit["meals"]:
-            by_day[day].append({"time": m["when"] or meta.get("time", ""), "conversation": rid, "meal": m["meal"],
+            by_day[day].append({"time": meta.get("time", ""), "conversation": rid, "meal": m["meal"],
                                 "items": m["items"], "confidence": m["confidence"], "evidence": m["evidence"]})
     cache_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     written = removed = 0

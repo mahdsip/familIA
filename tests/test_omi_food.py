@@ -34,7 +34,9 @@ class Fake:
 
 
 GOOD = json.dumps({"meals": [
-    {"meal": "comida", "items": ["lentejas", "fruta"], "when": "", "confidence": "alta", "evidence": "hemos comido lentejas"},
+    {"meal": "comida", "items": ["lentejas", "fruta"], "status": "consumido", "confidence": "alta", "evidence": "hemos comido lentejas"},
+    {"meal": "bebida", "items": ["agua"], "status": "oferta", "confidence": "alta", "evidence": "¿quieres agua?"},  # offer: dropped
+    {"meal": "cena", "items": ["pan"], "status": "consumido", "confidence": "baja", "evidence": "pan"},        # doubtful: dropped
     {"meal": "otra cosa", "items": ["x"], "evidence": "y"},      # unknown meal type: dropped
     {"meal": "cena", "items": [], "evidence": "y"},              # no items: dropped
     {"meal": "cena", "items": ["pan"], "evidence": ""},          # no evidence: dropped
