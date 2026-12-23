@@ -1,7 +1,9 @@
 # ---------------------------------------------------------------------------
 # IAM user that lets a home host keep a local copy of the Omi documents
 # (scripts/omi_fetch.py): the daily summaries and conversations the
-# omi-convert Lambda writes. Read-only, two prefixes, nothing else. As with the
+# omi-convert Lambda writes. Read-only, two prefixes, plus invoking the
+# orchestrator's model so the same host can extract the meals mentioned in
+# the conversations (scripts/omi_food.py). Nothing else. As with the
 # other client users, the access key is created out-of-band
 # (scripts/create_pi_credentials.sh), never in Terraform state.
 # ---------------------------------------------------------------------------
@@ -35,6 +37,17 @@ resource "aws_iam_user_policy" "omi_read" {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
         Resource = [for p in local.omi_read_prefixes : "${aws_s3_bucket.omi[0].arn}/${p}*"]
+      },
+      {
+        # scripts/omi_food.py: one small Converse call per conversation. Same
+        # model and inference-profile rules as the orchestrator.
+        Sid    = "InvokeFoodExtractionModel"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel"]
+        Resource = distinct(concat(
+          [local.orchestrator_model_arn],
+          var.use_inference_profiles ? [local.orchestrator_fm_wildcard_arn] : [],
+        ))
       },
       {
         Sid       = "DecryptViaS3"
